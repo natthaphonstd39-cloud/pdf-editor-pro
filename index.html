@@ -1,0 +1,978 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Advanced PDF Editor - Pro Sidebar</title>
+    
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- PDF-Lib สำหรับแก้ไขและสร้าง PDF -->
+    <script src="https://unpkg.com/pdf-lib@1.17.1/dist/pdf-lib.min.js"></script>
+    <script src="https://unpkg.com/@pdf-lib/fontkit@0.0.4/dist/fontkit.umd.min.js"></script>
+    <!-- PDF.js สำหรับพรีวิวบนหน้าเว็บ -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
+    <!-- Phosphor Icons -->
+    <script src="https://unpkg.com/@phosphor-icons/web"></script>
+    
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Sarabun:wght@400;700&family=Prompt:wght@400;500&family=Noto+Sans+Thai:wght@400;700&display=swap');
+        
+        body { font-family: 'Sarabun', sans-serif; background-color: #e2e8f0; color: #334155; margin: 0; padding: 0; overflow: hidden; }
+        ::-webkit-scrollbar { width: 8px; height: 8px; }
+        ::-webkit-scrollbar-track { background: #f1f5f9; }
+        ::-webkit-scrollbar-thumb { background: #cbd5e1; border-radius: 4px; }
+        ::-webkit-scrollbar-thumb:hover { background: #94a3b8; }
+
+        /* Sidebar Styles */
+        .sidebar-group { border-bottom: 1px solid #e2e8f0; padding-bottom: 16px; margin-bottom: 16px; }
+        .sidebar-group:last-child { border-bottom: none; margin-bottom: 0; padding-bottom: 0; }
+        .sidebar-label { font-size: 12px; color: #64748b; margin-bottom: 10px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.05em; }
+        
+        .tool-btn { 
+            display: inline-flex; align-items: center; justify-content: center; 
+            padding: 6px 12px; border-radius: 6px; transition: all 0.2s; 
+            border: 1px solid transparent; background: transparent; cursor: pointer; color: #334155; font-size: 14px;
+        }
+        .tool-btn:hover { background-color: #f1f5f9; border-color: #cbd5e1; }
+        .tool-btn.active { background-color: #e0f2fe; border-color: #7dd3fc; color: #0284c7; font-weight: 500; }
+        
+        .sidebar-select { border: 1px solid #cbd5e1; border-radius: 6px; padding: 6px 8px; font-size: 13px; outline: none; background: white; cursor: pointer; width: 100%; }
+        .sidebar-input { border: 1px solid #cbd5e1; border-radius: 6px; padding: 6px 8px; font-size: 13px; outline: none; width: 100%; text-align: center; }
+
+        /* Workspace & Canvas */
+        .view-grid { display: flex; flex-wrap: wrap; gap: 2rem; justify-content: center; align-items: flex-start; padding: 2rem; }
+        .view-single { display: flex; flex-direction: column; align-items: center; padding: 2rem; gap: 2rem; }
+
+        .page-wrapper {
+            position: relative; background: white;
+            box-shadow: 0 10px 15px -3px rgba(0,0,0,0.1), 0 4px 6px -2px rgba(0,0,0,0.05);
+            transition: opacity 0.3s ease;
+        }
+        .page-wrapper.deleted { opacity: 0.3; filter: grayscale(100%); }
+
+        .pdf-canvas { display: block; width: 100%; height: 100%; pointer-events: none; }
+        .annotation-layer { position: absolute; top: 0; left: 0; width: 100%; height: 100%; z-index: 10; }
+        
+        .layer-select { cursor: default; }
+        .layer-text { cursor: text; }
+        .layer-highlight { cursor: crosshair; }
+
+        /* Annotations */
+        .pdf-element {
+            position: absolute; z-index: 20; user-select: none;
+            border: 1px solid transparent; box-sizing: border-box; transform-origin: top left;
+        }
+        .pdf-element.selected {
+            border: 1px dashed #3b82f6; background-color: rgba(59, 130, 246, 0.05); z-index: 30;
+        }
+        
+        .pdf-text {
+            background: transparent; outline: none; white-space: pre-wrap; line-height: 1.2;
+            padding: 4px; min-width: 20px; min-height: 20px; word-wrap: break-word;
+        }
+        .pdf-text[contenteditable="true"] { 
+            cursor: text !important; background: white !important; border: 1px dashed #3b82f6 !important; 
+            box-shadow: 0 4px 6px -1px rgba(0,0,0,0.1); z-index: 40;
+        }
+        
+        .pdf-highlight { mix-blend-mode: multiply; }
+
+        /* Action handles */
+        .layer-select .pdf-element:hover { border-color: #94a3b8; cursor: move; }
+        .layer-select .pdf-element.selected { cursor: move; }
+        
+        .resize-handle {
+            position: absolute; bottom: -6px; right: -6px;
+            width: 14px; height: 14px; background-color: white; border: 2px solid #3b82f6;
+            border-radius: 50%; cursor: nwse-resize !important; z-index: 40; box-shadow: 0 2px 4px rgba(0,0,0,0.2);
+        }
+
+        /* Loading */
+        .loader {
+            border: 4px solid #f1f5f9; border-left-color: #3b82f6;
+            border-radius: 50%; width: 40px; height: 40px; animation: spin 1s linear infinite;
+        }
+        @keyframes spin { 0% { transform: rotate(0deg); } 100% { transform: rotate(360deg); } }
+    </style>
+</head>
+<body class="h-screen flex selection:bg-blue-200">
+
+    <!-- 1. LEFT SIDEBAR -->
+    <aside class="w-72 md:w-80 bg-slate-50 border-r border-slate-300 flex flex-col shrink-0 shadow-lg z-50 transition-all duration-300 relative">
+        
+        <!-- Header / Logo -->
+        <div class="p-4 border-b border-slate-300 bg-[#2b579a] text-white flex items-center justify-between shadow-sm">
+            <div class="flex items-center gap-3">
+                <i class="ph-fill ph-file-pdf text-2xl text-red-200"></i>
+                <span class="font-bold text-lg tracking-wide">PDF Editor PRO</span>
+            </div>
+            <button onclick="UI.toggleHelp()" class="text-blue-200 hover:text-white transition" title="คู่มือการใช้งาน">
+                <i class="ph-fill ph-question text-xl"></i>
+            </button>
+        </div>
+
+        <!-- Scrollable Tools Area -->
+        <div id="sidebar-tools" class="flex-1 overflow-y-auto p-4 opacity-50 pointer-events-none transition-opacity">
+            
+            <!-- File Info Display -->
+            <div class="mb-5 p-3 bg-blue-100 text-blue-800 rounded-lg shadow-inner border border-blue-200 flex flex-col gap-1">
+                <span class="text-xs font-bold text-blue-600 uppercase tracking-wider">ไฟล์ปัจจุบัน:</span>
+                <span id="display-filename" class="text-sm font-medium truncate">ยังไม่ได้เลือกไฟล์...</span>
+            </div>
+
+            <!-- Group: Tools -->
+            <div class="sidebar-group">
+                <div class="sidebar-label">เครื่องมือพื้นฐาน (Tools)</div>
+                <div class="flex flex-col gap-2">
+                    <button onclick="UI.setTool('select')" id="tool-select" class="tool-btn active flex justify-start gap-3 w-full bg-white shadow-sm border-slate-200"><i class="ph ph-cursor-click text-xl"></i> เลือก / ย้าย / ยืดหด</button>
+                    <button onclick="UI.setTool('text')" id="tool-text" class="tool-btn flex justify-start gap-3 w-full bg-white shadow-sm border-slate-200"><i class="ph ph-text-t text-xl"></i> เพิ่มข้อความ</button>
+                    <button onclick="UI.setTool('highlight')" id="tool-highlight" class="tool-btn flex justify-start gap-3 w-full bg-white shadow-sm border-slate-200"><i class="ph ph-highlighter text-xl"></i> ไฮไลท์ข้อความ</button>
+                </div>
+            </div>
+
+            <!-- Group: Font & Style -->
+            <div class="sidebar-group">
+                <div class="sidebar-label">ปรับแต่งข้อความ & สี</div>
+                
+                <div class="space-y-3">
+                    <select id="prop-font" class="sidebar-select shadow-sm" onchange="UI.updateProp('fontFamily', this.value)">
+                        <option value="Sarabun">Sarabun (ทางการ)</option>
+                        <option value="Prompt">Prompt (ทันสมัย)</option>
+                        <option value="Noto Sans Thai">Noto Sans (มาตรฐาน)</option>
+                    </select>
+
+                    <div class="flex gap-2">
+                        <div class="flex-1 flex items-center bg-white border border-slate-300 rounded-lg overflow-hidden shadow-sm">
+                            <button onclick="UI.changeFontSize(-2)" class="px-2 py-1 text-slate-500 hover:bg-slate-100 border-r border-slate-300"><i class="ph ph-minus"></i></button>
+                            <input type="number" id="prop-size" class="w-full text-center outline-none text-sm font-medium" value="16" min="8" max="72" onchange="UI.updateProp('fontSize', parseInt(this.value))">
+                            <button onclick="UI.changeFontSize(2)" class="px-2 py-1 text-slate-500 hover:bg-slate-100 border-l border-slate-300"><i class="ph ph-plus"></i></button>
+                        </div>
+                    </div>
+
+                    <div class="flex bg-white border border-slate-300 rounded-lg p-1 shadow-sm">
+                        <button id="prop-bold" onclick="UI.toggleProp('isBold')" class="tool-btn flex-1 font-bold">B</button>
+                        <button id="prop-italic" onclick="UI.toggleProp('isItalic')" class="tool-btn flex-1 italic">I</button>
+                        <button id="prop-underline" onclick="UI.toggleProp('isUnderline')" class="tool-btn flex-1 underline">U</button>
+                        <button id="prop-strike" onclick="UI.toggleProp('isStrikethrough')" class="tool-btn flex-1 line-through">ab</button>
+                    </div>
+
+                    <div class="grid grid-cols-2 gap-2">
+                        <div class="flex items-center justify-between bg-white border border-slate-300 rounded-lg p-2 shadow-sm" title="สีข้อความ">
+                            <span class="text-xs font-bold text-slate-600 flex items-center gap-1"><i class="ph-fill ph-text-t text-red-500"></i> ข้อความ</span>
+                            <input type="color" id="prop-color" value="#ef4444" oninput="UI.updateProp('color', this.value)" class="w-6 h-6 cursor-pointer border-0 p-0 bg-transparent rounded">
+                        </div>
+                        <div class="flex items-center justify-between bg-white border border-slate-300 rounded-lg p-2 shadow-sm" title="สีพื้นหลัง / สีไฮไลท์">
+                            <span class="text-xs font-bold text-slate-600 flex items-center gap-1"><i class="ph-fill ph-highlighter text-yellow-500"></i> ไฮไลท์</span>
+                            <input type="color" id="prop-bgcolor" value="#fde047" oninput="UI.updateProp('bgColor', this.value)" class="w-6 h-6 cursor-pointer border-0 p-0 bg-transparent rounded">
+                        </div>
+                    </div>
+
+                    <div class="flex items-center gap-3 bg-white border border-slate-300 rounded-lg p-2 shadow-sm" title="ความโปร่งใสของสีไฮไลท์">
+                        <i class="ph-fill ph-drop text-blue-400"></i>
+                        <input type="range" id="prop-opacity" min="0.1" max="1" step="0.1" value="0.4" class="flex-1 h-1.5 bg-slate-200 rounded-lg appearance-none cursor-pointer" oninput="UI.updateProp('opacity', parseFloat(this.value)); document.getElementById('op-val').innerText=Math.round(this.value*100)+'%'">
+                        <span id="op-val" class="text-xs font-mono text-slate-500 w-8 text-right">40%</span>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Group: Paragraph -->
+            <div class="sidebar-group">
+                <div class="sidebar-label">การจัดหน้า (Paragraph)</div>
+                <div class="flex bg-white border border-slate-300 rounded-lg p-1 shadow-sm">
+                    <button id="prop-align-left" onclick="UI.updateProp('align', 'left')" class="tool-btn active flex-1"><i class="ph ph-text-align-left text-lg"></i></button>
+                    <button id="prop-align-center" onclick="UI.updateProp('align', 'center')" class="tool-btn flex-1"><i class="ph ph-text-align-center text-lg"></i></button>
+                    <button id="prop-align-right" onclick="UI.updateProp('align', 'right')" class="tool-btn flex-1"><i class="ph ph-text-align-right text-lg"></i></button>
+                    <button id="prop-align-justify" onclick="UI.updateProp('align', 'justify')" class="tool-btn flex-1"><i class="ph ph-text-align-justify text-lg"></i></button>
+                </div>
+            </div>
+
+            <!-- Group: Viewport -->
+            <div class="sidebar-group">
+                <div class="sidebar-label">มุมมองกระดาษ (View)</div>
+                <div class="flex bg-slate-200 rounded-lg p-1 border border-slate-300 shadow-inner mb-3">
+                    <button onclick="UI.setViewMode('single')" id="view-single" class="tool-btn active flex-1 text-sm bg-white shadow-sm"><i class="ph ph-rectangle mr-1"></i> 1 หน้า</button>
+                    <button onclick="UI.setViewMode('grid')" id="view-grid" class="tool-btn flex-1 text-sm"><i class="ph ph-squares-four mr-1"></i> ตาราง</button>
+                </div>
+                <div class="flex items-center justify-between bg-white border border-slate-300 rounded-lg p-1 shadow-sm">
+                    <button onclick="UI.changeScale(-0.1)" class="tool-btn px-3"><i class="ph ph-minus"></i></button>
+                    <span id="scale-display" class="text-sm font-bold w-12 text-center text-slate-700">100%</span>
+                    <button onclick="UI.changeScale(0.1)" class="tool-btn px-3"><i class="ph ph-plus"></i></button>
+                </div>
+            </div>
+
+            <!-- Group: Project -->
+            <div class="sidebar-group">
+                <div class="sidebar-label">จัดการโปรเจกต์ (Project)</div>
+                <div class="grid grid-cols-2 gap-2">
+                    <button onclick="Project.save()" class="flex flex-col items-center gap-1 bg-white border border-slate-300 hover:bg-slate-100 p-2 rounded-lg shadow-sm transition text-xs font-medium text-slate-700">
+                        <i class="ph ph-floppy-disk text-xl text-blue-600"></i> บันทึกโปรเจกต์
+                    </button>
+                    <label class="flex flex-col items-center gap-1 bg-white border border-slate-300 hover:bg-slate-100 p-2 rounded-lg shadow-sm transition text-xs font-medium text-slate-700 cursor-pointer">
+                        <i class="ph ph-folder-open text-xl text-orange-500"></i> โหลดโปรเจกต์
+                        <input type="file" id="inp-load-project" accept=".json" class="hidden">
+                    </label>
+                </div>
+            </div>
+
+        </div>
+
+        <!-- History & Actions Area (Bottom of Sidebar) -->
+        <div class="p-4 border-t border-slate-300 bg-slate-100 shadow-[0_-4px_6px_-1px_rgba(0,0,0,0.05)]">
+            <div class="flex gap-2 mb-3">
+                <button onclick="Annotations.deleteSelected()" class="flex-1 flex justify-center items-center gap-1 text-red-600 bg-white border border-red-200 hover:bg-red-50 p-2 rounded-lg transition text-sm font-medium shadow-sm">
+                    <i class="ph ph-trash text-lg"></i> ลบ
+                </button>
+                <div class="flex bg-white rounded-lg border border-slate-300 p-1 shadow-sm flex-1">
+                    <button onclick="State.undo()" id="btn-undo" class="flex-1 text-slate-600 hover:bg-slate-100 rounded disabled:opacity-30 transition" title="Undo"><i class="ph ph-arrow-u-up-left text-lg"></i></button>
+                    <div class="w-px bg-slate-200 mx-1"></div>
+                    <button onclick="State.redo()" id="btn-redo" class="flex-1 text-slate-600 hover:bg-slate-100 rounded disabled:opacity-30 transition" title="Redo"><i class="ph ph-arrow-u-up-right text-lg"></i></button>
+                </div>
+            </div>
+            
+            <div class="space-y-2">
+                <button onclick="Export.run('original')" class="w-full bg-white text-[#2b579a] border border-[#2b579a] hover:bg-blue-50 py-2 rounded-lg font-bold shadow-sm transition text-sm flex items-center justify-center gap-2">
+                    <i class="ph ph-file-arrow-down text-lg"></i> เซฟทับชื่อเดิม
+                </button>
+                <button onclick="Export.run('new')" class="w-full bg-green-500 hover:bg-green-600 text-white py-3 rounded-lg font-bold shadow-md transition text-sm flex items-center justify-center gap-2">
+                    <i class="ph-bold ph-export text-xl"></i> ดาวน์โหลด PDF ใหม่
+                </button>
+            </div>
+        </div>
+    </aside>
+
+    <!-- 2. MAIN WORKSPACE -->
+    <main class="flex-1 overflow-auto relative bg-slate-300/50" id="main-scroll-area">
+        
+        <!-- Upload Overlay -->
+        <div id="upload-section" class="absolute inset-0 flex items-center justify-center p-4 z-20 bg-slate-200/90 backdrop-blur-sm">
+            <label for="pdf-upload" class="flex flex-col items-center justify-center w-full max-w-2xl h-80 border-4 border-blue-400 border-dashed rounded-3xl bg-white hover:bg-blue-50 transition cursor-pointer shadow-2xl group">
+                <div class="p-6 bg-blue-100 rounded-full mb-6 group-hover:scale-110 group-hover:bg-blue-600 group-hover:text-white text-blue-600 transition-all duration-300">
+                    <i class="ph ph-upload-simple text-6xl"></i>
+                </div>
+                <p class="text-3xl font-bold text-slate-700 mb-3">อัปโหลดไฟล์ PDF ที่นี่</p>
+                <p class="text-base text-slate-500 font-medium">เพื่อเริ่มลาก ยืดหด แก้ไข และปรับหน้าเอกสาร</p>
+                <input id="pdf-upload" type="file" accept="application/pdf" class="hidden" />
+            </label>
+        </div>
+
+        <!-- Pages Container -->
+        <div id="pages-wrapper" class="view-single"></div>
+
+    </main>
+
+    <!-- RIGHT CLICK CONTEXT MENU -->
+    <div id="context-menu" class="hidden absolute bg-white border border-slate-200 shadow-xl rounded-lg py-1 z-[100] min-w-[160px] text-sm font-medium text-slate-700 overflow-hidden">
+        <button onclick="ClipBoard.copy()" id="cm-copy" class="w-full text-left px-4 py-2.5 hover:bg-blue-50 hover:text-blue-600 flex items-center gap-2 transition"><i class="ph ph-copy text-lg"></i> คัดลอก (Ctrl+C)</button>
+        <button onclick="ClipBoard.paste()" id="cm-paste" class="w-full text-left px-4 py-2.5 hover:bg-blue-50 hover:text-blue-600 flex items-center gap-2 transition"><i class="ph ph-clipboard text-lg"></i> วาง (Ctrl+V)</button>
+        <div class="h-px bg-slate-200 my-1"></div>
+        <button onclick="Annotations.deleteSelected(); document.getElementById('context-menu').classList.add('hidden');" id="cm-delete" class="w-full text-left px-4 py-2.5 hover:bg-red-50 text-red-600 flex items-center gap-2 transition"><i class="ph ph-trash text-lg"></i> ลบ (Del)</button>
+    </div>
+
+    <!-- HELP MODAL -->
+    <div id="help-modal" class="hidden fixed inset-0 bg-slate-900/60 backdrop-blur-sm z-[200] flex justify-center items-center p-4">
+        <div class="bg-white rounded-2xl shadow-2xl max-w-2xl w-full flex flex-col max-h-[90vh] overflow-hidden">
+            <div class="px-6 py-4 bg-[#2b579a] text-white flex justify-between items-center">
+                <h2 class="text-xl font-bold flex items-center gap-2"><i class="ph-fill ph-question text-blue-200"></i> คู่มือการใช้งาน PDF Editor PRO</h2>
+                <button onclick="UI.toggleHelp()" class="text-white/80 hover:text-white transition"><i class="ph ph-x text-2xl"></i></button>
+            </div>
+            <div class="p-6 overflow-y-auto space-y-6 text-slate-700 bg-slate-50">
+                <section class="bg-white p-5 rounded-xl shadow-sm border border-slate-200">
+                    <h3 class="font-bold text-lg text-slate-800 mb-3 flex items-center gap-2"><i class="ph-fill ph-wrench text-blue-500"></i> การใช้เครื่องมือหลัก</h3>
+                    <ul class="space-y-3 text-sm">
+                        <li class="flex gap-3"><i class="ph-fill ph-cursor-click text-2xl text-slate-400 shrink-0"></i> <div><b>เลือก / ย้าย / ยืดหด:</b> ใช้สำหรับคลิกเลือกกล่องข้อความหรือไฮไลท์ เพื่อลากย้ายตำแหน่ง หรือดึง <span class="inline-block w-3 h-3 bg-white border border-blue-500 rounded-full mx-1 translate-y-[2px]"></span> ที่มุมขวาล่างเพื่อยืดขยายขนาด</div></li>
+                        <li class="flex gap-3"><i class="ph-fill ph-text-t text-2xl text-slate-400 shrink-0"></i> <div><b>เพิ่มข้อความ:</b> คลิกบนกระดาษเพื่อวางกล่องข้อความ จากนั้น <u>ดับเบิลคลิก</u> ที่ข้อความเพื่อพิมพ์แก้ไข เสร็จแล้วคลิกที่ว่างเพื่อบันทึก</div></li>
+                        <li class="flex gap-3"><i class="ph-fill ph-highlighter text-2xl text-slate-400 shrink-0"></i> <div><b>ไฮไลท์ข้อความ:</b> คลิกลากคลุมพื้นที่บนกระดาษเพื่อสร้างแถบสีไฮไลท์ สามารถเปลี่ยนสีและความโปร่งใสได้ที่เมนูด้านซ้าย</div></li>
+                    </ul>
+                </section>
+                
+                <section class="bg-white p-5 rounded-xl shadow-sm border border-slate-200">
+                    <h3 class="font-bold text-lg text-slate-800 mb-3 flex items-center gap-2"><i class="ph-fill ph-keyboard text-green-500"></i> คีย์ลัด (Keyboard Shortcuts)</h3>
+                    <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 text-sm">
+                        <div class="flex items-center gap-2"><kbd class="bg-slate-100 border border-slate-300 rounded px-2 py-0.5 shadow-sm font-mono text-xs">Ctrl + C</kbd> คัดลอก</div>
+                        <div class="flex items-center gap-2"><kbd class="bg-slate-100 border border-slate-300 rounded px-2 py-0.5 shadow-sm font-mono text-xs">Ctrl + V</kbd> วาง</div>
+                        <div class="flex items-center gap-2"><kbd class="bg-slate-100 border border-slate-300 rounded px-2 py-0.5 shadow-sm font-mono text-xs">Ctrl + Z</kbd> ย้อนกลับ (Undo)</div>
+                        <div class="flex items-center gap-2"><kbd class="bg-slate-100 border border-slate-300 rounded px-2 py-0.5 shadow-sm font-mono text-xs">Ctrl + Y</kbd> ทำซ้ำ (Redo)</div>
+                        <div class="flex items-center gap-2"><kbd class="bg-slate-100 border border-slate-300 rounded px-2 py-0.5 shadow-sm font-mono text-xs">Delete</kbd> ลบที่เลือก</div>
+                        <div class="flex items-center gap-2"><kbd class="bg-slate-100 border border-slate-300 rounded px-2 py-0.5 shadow-sm font-mono text-xs">Esc</kbd> ยกเลิกการเลือก</div>
+                    </div>
+                </section>
+            </div>
+            <div class="px-6 py-4 border-t border-slate-200 text-center bg-white">
+                <button onclick="UI.toggleHelp()" class="bg-[#2b579a] hover:bg-blue-700 text-white px-8 py-2.5 rounded-lg font-bold shadow-md transition w-full sm:w-auto">เข้าใจและเริ่มใช้งาน</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Global Loader -->
+    <div id="loading-section" class="hidden absolute inset-0 flex flex-col items-center justify-center bg-slate-900/40 backdrop-blur-sm z-[300]">
+        <div class="bg-white p-8 rounded-2xl shadow-2xl flex flex-col items-center max-w-sm w-full mx-4 text-center">
+            <div class="loader mb-6 border-slate-100 border-l-blue-600 w-12 h-12 border-4"></div>
+            <p id="loading-text" class="text-slate-800 font-bold text-xl mb-1">กำลังประมวลผล...</p>
+            <p id="loading-subtext" class="text-slate-500 text-sm font-medium">กรุณารอสักครู่</p>
+        </div>
+    </div>
+
+    <a id="download-anchor" class="hidden"></a>
+
+    <script>
+        // ==========================================
+        // 1. CONFIGURATION & RESOURCES
+        // ==========================================
+        pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
+        const { PDFDocument, rgb, degrees } = PDFLib;
+
+        // Fonts
+        const FONT_URLS = {
+            'Sarabun': 'https://raw.githubusercontent.com/google/fonts/main/ofl/sarabun/Sarabun-Regular.ttf',
+            'Prompt': 'https://raw.githubusercontent.com/google/fonts/main/ofl/prompt/Prompt-Regular.ttf',
+            'Noto Sans Thai': 'https://raw.githubusercontent.com/googlefonts/noto-fonts/main/hinted/ttf/NotoSansThai/NotoSansThai-Regular.ttf'
+        };
+        const fontCache = {};
+
+        // Inlined SVGs
+        const SVG_ROTATE = `<svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.5"><path stroke-linecap="round" stroke-linejoin="round" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"/></svg>`;
+        const SVG_TRASH = `<svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.5"><path stroke-linecap="round" stroke-linejoin="round" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"/></svg>`;
+        const SVG_RESTORE = `<svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.5"><path stroke-linecap="round" stroke-linejoin="round" d="M3 10h10a8 8 0 018 8v2M3 10l6 6m-6-6l6-6"/></svg>`;
+
+        // Load fonts in background
+        Object.keys(FONT_URLS).forEach(async k => {
+            try { const r = await fetch(FONT_URLS[k]); fontCache[k] = new Uint8Array(await r.arrayBuffer()); } catch(e){}
+        });
+
+        // Track user mouse for Context Menu Paste
+        let mouseHoverPage = 0;
+
+        // ==========================================
+        // 2. STATE MANAGEMENT 
+        // ==========================================
+        const State = {
+            rawPdfBuffer: null, 
+            fileName: '', 
+            pages: [],
+            history: [], 
+            hIndex: -1,
+
+            init(buffer, name, count) {
+                this.rawPdfBuffer = buffer; // Store original ArrayBuffer securely
+                this.fileName = name;
+                this.pages = Array.from({length: count}, (_, i) => ({ index: i, isKept: true, rotation: 0, anns: [] }));
+                this.history = []; this.hIndex = -1;
+                this.save();
+            },
+            save() {
+                const clone = JSON.parse(JSON.stringify(this.pages));
+                if(this.hIndex < this.history.length - 1) this.history = this.history.slice(0, this.hIndex + 1);
+                this.history.push(clone); this.hIndex++;
+                UI.syncHistoryBtns();
+            },
+            undo() {
+                if(this.hIndex > 0) {
+                    this.hIndex--; this.pages = JSON.parse(JSON.stringify(this.history[this.hIndex]));
+                    UI.syncHistoryBtns(); Annotations.deselect(); Renderer.renderAll();
+                }
+            },
+            redo() {
+                if(this.hIndex < this.history.length - 1) {
+                    this.hIndex++; this.pages = JSON.parse(JSON.stringify(this.history[this.hIndex]));
+                    UI.syncHistoryBtns(); Annotations.deselect(); Renderer.renderAll();
+                }
+            }
+        };
+
+        // ==========================================
+        // 3. UI CONTROLLER 
+        // ==========================================
+        const UI = {
+            tool: 'select', mode: 'single', scale: 1.0,
+
+            showLoad(msg, sub="") { 
+                document.getElementById('loading-section').classList.remove('hidden'); 
+                document.getElementById('loading-text').innerText = msg; 
+                document.getElementById('loading-subtext').innerText = sub;
+            },
+            hideLoad() { document.getElementById('loading-section').classList.add('hidden'); },
+            syncHistoryBtns() {
+                document.getElementById('btn-undo').disabled = State.hIndex <= 0;
+                document.getElementById('btn-redo').disabled = State.hIndex >= State.history.length - 1;
+            },
+            setTool(t) {
+                this.tool = t;
+                ['select','text','highlight'].forEach(id => {
+                    const el = document.getElementById('tool-'+id);
+                    if(id===t) el.classList.add('active'); else el.classList.remove('active');
+                });
+                if(t !== 'select') Annotations.deselect();
+                this.syncProps(); // Force UI update when switching tools
+                
+                document.querySelectorAll('.annotation-layer').forEach(l => l.className = `annotation-layer layer-${t}`);
+                document.querySelectorAll('.page-toolbar').forEach(tb => {
+                    if (tool === 'select') tb.classList.remove('opacity-0', 'pointer-events-none');
+                    else tb.classList.add('opacity-0', 'pointer-events-none');
+                });
+            },
+            setViewMode(m) {
+                this.mode = m; this.scale = 1.0;
+                document.getElementById('pages-wrapper').className = m === 'single' ? 'view-single' : 'view-grid';
+                ['single','grid'].forEach(id => {
+                    const el = document.getElementById('view-'+id);
+                    if(id===m) el.classList.add('active'); else el.classList.remove('active');
+                });
+                Renderer.renderAll();
+            },
+            changeScale(d) {
+                this.scale = Math.max(0.4, Math.min(3.0, this.scale + d));
+                Renderer.renderAll();
+            },
+            syncProps() {
+                const ann = Annotations.get();
+                // We don't hide the property panel anymore, just sync values based on active tool or selected element.
+                
+                const tType = ann ? ann.type : this.tool;
+
+                if(tType === 'text') {
+                    document.getElementById('prop-font').value = ann ? (ann.fontFamily || 'Sarabun') : 'Sarabun';
+                    document.getElementById('prop-size').value = ann ? (ann.fontSize || 16) : 16;
+                    document.getElementById('prop-color').value = ann ? (ann.color || '#ef4444') : '#ef4444';
+                    document.getElementById('prop-bgcolor').value = ann ? (ann.bgColor || 'transparent') : 'transparent'; 
+                    
+                    const tgl = (id, st) => { const el = document.getElementById(id); if(st) el.classList.add('active'); else el.classList.remove('active'); };
+                    tgl('prop-bold', ann ? ann.isBold : false); 
+                    tgl('prop-italic', ann ? ann.isItalic : false);
+                    tgl('prop-underline', ann ? ann.isUnderline : false); 
+                    tgl('prop-strike', ann ? ann.isStrikethrough : false);
+                    
+                    const align = ann ? (ann.align || 'left') : 'left';
+                    ['left','center','right','justify'].forEach(a => tgl('prop-align-'+a, align === a));
+                } else if(tType === 'highlight') {
+                    document.getElementById('prop-bgcolor').value = ann ? (ann.bgColor || '#fde047') : '#fde047';
+                    const op = ann ? (ann.opacity || 0.4) : parseFloat(document.getElementById('prop-opacity').value);
+                    document.getElementById('prop-opacity').value = op;
+                    document.getElementById('op-val').innerText = Math.round(op * 100) + '%';
+                }
+            },
+            updateProp(k, v) {
+                const ann = Annotations.get();
+                if(ann) { ann[k] = v; State.save(); Annotations.reRenderSelected(); }
+            },
+            toggleProp(k) {
+                const ann = Annotations.get();
+                if(ann) { ann[k] = !ann[k]; State.save(); Annotations.reRenderSelected(); this.syncProps(); }
+            },
+            changeFontSize(d) {
+                const ann = Annotations.get();
+                if(ann && ann.type === 'text') { 
+                    ann.fontSize = Math.max(8, ann.fontSize + d); 
+                    document.getElementById('prop-size').value = ann.fontSize;
+                    State.save(); Annotations.reRenderSelected(); 
+                }
+            },
+            toggleHelp() {
+                const h = document.getElementById('help-modal');
+                if(h.classList.contains('hidden')) h.classList.remove('hidden');
+                else h.classList.add('hidden');
+            }
+        };
+
+        // ==========================================
+        // 4. RENDERER (PDF.js)
+        // ==========================================
+        const Renderer = {
+            doc: null, cache: {},
+            async init(buffer) { 
+                const uint8 = new Uint8Array(buffer);
+                this.doc = await pdfjsLib.getDocument({ data: uint8 }).promise; 
+                this.cache = {}; 
+            },
+            async renderAll() {
+                const wrap = document.getElementById('pages-wrapper');
+                wrap.innerHTML = '';
+                const baseS = UI.mode === 'single' ? 1.5 : 0.6;
+                const sc = baseS * UI.scale;
+
+                for(let i=0; i<this.doc.numPages; i++) {
+                    const c = State.pages[i];
+                    const cont = document.createElement('div');
+                    cont.className = `page-wrapper ${!c.isKept ? 'deleted' : ''}`;
+                    cont.id = `page-${i}`;
+
+                    // Update hovered page state for context menu paste
+                    cont.addEventListener('mouseenter', () => mouseHoverPage = i);
+
+                    let canvas;
+                    if(this.cache[i] && this.cache[i].s === sc && this.cache[i].r === c.rotation) {
+                        canvas = this.cache[i].cvs;
+                        cont.style.width = this.cache[i].w+'px'; cont.style.height = this.cache[i].h+'px';
+                        cont.appendChild(canvas);
+                    } else {
+                        const pg = await this.doc.getPage(i+1);
+                        const vp = pg.getViewport({ scale: sc, rotation: c.rotation });
+                        canvas = document.createElement('canvas'); canvas.className = 'pdf-canvas';
+                        canvas.width = vp.width; canvas.height = vp.height;
+                        cont.style.width = vp.width+'px'; cont.style.height = vp.height+'px';
+                        cont.appendChild(canvas);
+                        pg.render({ canvasContext: canvas.getContext('2d'), viewport: vp });
+                        this.cache[i] = { s: sc, r: c.rotation, cvs: canvas, w: vp.width, h: vp.height };
+                    }
+
+                    const layer = document.createElement('div');
+                    layer.className = `annotation-layer layer-${UI.tool}`;
+                    layer.id = `layer-${i}`;
+                    cont.appendChild(layer);
+                    Annotations.bindLayer(layer, i, parseFloat(cont.style.width), parseFloat(cont.style.height));
+
+                    const tb = document.createElement('div');
+                    tb.className = `page-toolbar absolute top-3 right-3 flex gap-2 bg-white/95 p-1.5 rounded-lg shadow-lg z-40 transition-opacity duration-200 ${UI.tool === 'select' ? 'opacity-100' : 'opacity-0 pointer-events-none'}`;
+                    tb.innerHTML = `
+                        <button onclick="Renderer.rotate(${i})" class="p-2 text-slate-700 hover:bg-slate-200 rounded-md transition bg-slate-100" title="หมุนหน้า">${SVG_ROTATE}</button>
+                        <button onclick="Renderer.toggle(${i})" class="p-2 ${c.isKept ? 'text-red-600 hover:bg-red-200 bg-red-50' : 'text-green-600 hover:bg-green-200 bg-green-50'} rounded-md transition" title="${c.isKept?'ลบหน้านี้':'กู้คืนหน้านี้'}">
+                            ${c.isKept ? SVG_TRASH : SVG_RESTORE}
+                        </button>`;
+                    cont.appendChild(tb);
+
+                    const b = document.createElement('div');
+                    b.className = 'absolute bottom-3 right-3 bg-slate-800/70 text-white text-sm font-bold px-3 py-1.5 rounded-full shadow-md z-40 pointer-events-none';
+                    b.innerText = `${i+1} / ${this.doc.numPages}`;
+                    cont.appendChild(b);
+
+                    wrap.appendChild(cont);
+                    Annotations.drawLayer(i);
+                }
+                document.getElementById('scale-display').innerText = Math.round(UI.scale * 100) + '%';
+            },
+            rotate(i) {
+                const c = State.pages[i]; c.rotation = (c.rotation + 90) % 360;
+                c.anns.forEach(a => {
+                    const ox=a.xPct, oy=a.yPct;
+                    if(a.type === 'highlight') {
+                        const ow=a.wPct, oh=a.hPct;
+                        a.xPct = 1 - oy - oh; a.yPct = ox; a.wPct = oh; a.hPct = ow;
+                    } else {
+                        a.xPct = Math.max(0, 1 - oy - 0.1); a.yPct = ox;
+                    }
+                });
+                State.save(); this.renderAll();
+            },
+            toggle(i) { State.pages[i].isKept = !State.pages[i].isKept; State.save(); this.renderAll(); }
+        };
+
+        // ==========================================
+        // 5. ANNOTATIONS (ลาก, ยืดหด, แก้ไข)
+        // ==========================================
+        const Annotations = {
+            sPage: null, sId: null, temp: null, sX: 0, sY: 0,
+
+            bindLayer(layer, pIdx, w, h) {
+                layer.addEventListener('mousedown', (e) => {
+                    if(!State.pages[pIdx].isKept || e.target !== layer) return;
+                    if(UI.tool === 'highlight') {
+                        this.sX = e.offsetX; this.sY = e.offsetY;
+                        this.temp = document.createElement('div');
+                        this.temp.className = 'pdf-highlight absolute border border-yellow-500/50';
+                        this.temp.style.backgroundColor = document.getElementById('prop-bgcolor').value;
+                        this.temp.style.opacity = document.getElementById('prop-opacity').value;
+                        this.temp.style.left = this.sX+'px'; this.temp.style.top = this.sY+'px';
+                        layer.appendChild(this.temp);
+                    } else if(UI.tool === 'text') {
+                        const id = Date.now().toString();
+                        State.pages[pIdx].anns.push({
+                            id, type: 'text', text: 'ดับเบิลคลิกเพื่อพิมพ์...',
+                            xPct: e.offsetX/w, yPct: e.offsetY/h,
+                            fontSize: parseInt(document.getElementById('prop-size').value)||16,
+                            fontFamily: document.getElementById('prop-font').value||'Sarabun',
+                            color: document.getElementById('prop-color').value||'#ef4444',
+                            bgColor: 'transparent', align: 'left', isBold: false, isItalic: false, isUnderline: false, isStrikethrough: false
+                        });
+                        State.save(); this.drawLayer(pIdx); this.select(pIdx, id); UI.setTool('select');
+                    }
+                });
+                layer.addEventListener('mousemove', (e) => {
+                    if(this.temp && UI.tool === 'highlight') {
+                        const cx = e.offsetX, cy = e.offsetY;
+                        this.temp.style.width = Math.abs(cx - this.sX)+'px';
+                        this.temp.style.height = Math.abs(cy - this.sY)+'px';
+                        this.temp.style.left = Math.min(this.sX, cx)+'px';
+                        this.temp.style.top = Math.min(this.sY, cy)+'px';
+                    }
+                });
+                layer.addEventListener('mouseup', () => {
+                    if(this.temp && UI.tool === 'highlight') {
+                        const pw = parseFloat(this.temp.style.width)||0, ph = parseFloat(this.temp.style.height)||0;
+                        if(pw>5 && ph>5) {
+                            State.pages[pIdx].anns.push({
+                                id: Date.now().toString(), type: 'highlight',
+                                xPct: parseFloat(this.temp.style.left)/w, yPct: parseFloat(this.temp.style.top)/h,
+                                wPct: pw/w, hPct: ph/h, bgColor: document.getElementById('prop-bgcolor').value,
+                                opacity: parseFloat(document.getElementById('prop-opacity').value) || 0.4
+                            });
+                            State.save();
+                        }
+                        this.temp.remove(); this.temp = null; this.drawLayer(pIdx); UI.setTool('select');
+                    }
+                });
+            },
+
+            drawLayer(pIdx) {
+                const layer = document.getElementById(`layer-${pIdx}`);
+                if(!layer) return;
+                const cache = Renderer.cache[pIdx];
+                if(!cache) return;
+                const w = cache.w, h = cache.h, vs = UI.scale * (UI.mode==='single'?1.5:0.6);
+                
+                layer.innerHTML = '';
+                State.pages[pIdx].anns.forEach(a => {
+                    const el = document.createElement('div');
+                    el.className = `pdf-element ${a.type==='text'?'pdf-text':'pdf-highlight'} ${this.sId===a.id?'selected':''}`;
+                    el.dataset.id = a.id;
+                    el.style.left = (a.xPct * w)+'px'; el.style.top = (a.yPct * h)+'px';
+
+                    if(a.type === 'highlight') {
+                        el.style.width = (a.wPct * w)+'px'; el.style.height = (a.hPct * h)+'px';
+                        el.style.backgroundColor = a.bgColor; el.style.opacity = a.opacity || 0.4;
+                    } else {
+                        el.innerText = a.text;
+                        el.style.fontSize = (a.fontSize * vs)+'px';
+                        el.style.fontFamily = a.fontFamily; el.style.color = a.color;
+                        if(a.bgColor && a.bgColor !== 'transparent') el.style.backgroundColor = a.bgColor;
+                        el.style.textAlign = a.align;
+                        el.style.fontWeight = a.isBold ? 'bold' : 'normal';
+                        el.style.fontStyle = a.isItalic ? 'italic' : 'normal';
+                        let td = [];
+                        if(a.isUnderline) td.push('underline'); if(a.isStrikethrough) td.push('line-through');
+                        el.style.textDecoration = td.length ? td.join(' ') : 'none';
+                    }
+
+                    // Drag Logic (Only on element body)
+                    el.addEventListener('mousedown', (e) => {
+                        if(UI.tool !== 'select' || e.target.classList.contains('resize-handle') || el.contentEditable === 'true') return;
+                        // For Context Menu, Right click shouldn't trigger drag
+                        if(e.button === 2) return; 
+
+                        e.stopPropagation(); this.select(pIdx, a.id);
+                        
+                        const sx = e.clientX, sy = e.clientY, sl = el.offsetLeft, st = el.offsetTop;
+                        let moved = false;
+                        const move = ev => { moved=true; el.style.left=(sl+(ev.clientX-sx))+'px'; el.style.top=(st+(ev.clientY-sy))+'px'; };
+                        const up = () => {
+                            document.removeEventListener('mousemove', move); document.removeEventListener('mouseup', up);
+                            if(moved) { a.xPct = el.offsetLeft/w; a.yPct = el.offsetTop/h; State.save(); }
+                        };
+                        document.addEventListener('mousemove', move); document.addEventListener('mouseup', up);
+                    });
+
+                    // Edit Text Logic
+                    if(a.type === 'text') {
+                        el.addEventListener('dblclick', () => {
+                            if(UI.tool==='select') { el.contentEditable=true; el.focus(); }
+                        });
+                        el.addEventListener('blur', () => {
+                            el.contentEditable=false; 
+                            const hnd = el.querySelector('.resize-handle'); if(hnd) hnd.remove();
+                            if(a.text !== el.innerText) { a.text = el.innerText; State.save(); }
+                            if(this.sId === a.id) this.bindResize(el, a, pIdx, w, h, vs);
+                        });
+                    }
+
+                    layer.appendChild(el);
+                    if(this.sId === a.id) this.bindResize(el, a, pIdx, w, h, vs);
+                });
+            },
+
+            bindResize(el, ann, pIdx, w, h, vs) {
+                if(el.querySelector('.resize-handle')) return;
+                const rz = document.createElement('div'); rz.className = 'resize-handle'; el.appendChild(rz);
+                
+                rz.addEventListener('mousedown', (e) => {
+                    e.stopPropagation();
+                    const sx = e.clientX, sy = e.clientY, sw = el.offsetWidth, sh = el.offsetHeight, sf = ann.fontSize;
+                    const move = ev => {
+                        const dx = ev.clientX - sx, dy = ev.clientY - sy;
+                        if(ann.type === 'highlight') {
+                            el.style.width = Math.max(15, sw + dx)+'px'; el.style.height = Math.max(15, sh + dy)+'px';
+                        } else {
+                            const sc = Math.max(0.3, (sw + dx)/sw);
+                            el.style.fontSize = (Math.max(8, Math.round(sf * sc)) * vs)+'px';
+                        }
+                    };
+                    const up = () => {
+                        document.removeEventListener('mousemove', move); document.removeEventListener('mouseup', up);
+                        if(ann.type === 'highlight') { ann.wPct = el.offsetWidth/w; ann.hPct = el.offsetHeight/h; }
+                        else { ann.fontSize = Math.round(parseFloat(el.style.fontSize)/vs); UI.syncProps(); }
+                        State.save();
+                    };
+                    document.addEventListener('mousemove', move); document.addEventListener('mouseup', up);
+                });
+            },
+
+            select(p, id) {
+                this.sPage = p; this.sId = id; 
+                document.querySelectorAll('.pdf-element').forEach(e => {
+                    e.classList.remove('selected'); const h = e.querySelector('.resize-handle'); if(h) h.remove();
+                });
+                if(id) {
+                    const el = document.querySelector(`.pdf-element[data-id="${id}"]`);
+                    if(el) {
+                        el.classList.add('selected');
+                        const cache = Renderer.cache[p];
+                        if(cache) {
+                            const ann = State.pages[p].anns.find(x=>x.id===id);
+                            this.bindResize(el, ann, p, cache.w, cache.h, UI.scale*(UI.mode==='single'?1.5:0.6));
+                        }
+                    }
+                }
+                UI.syncProps();
+            },
+            deselect() { this.select(null, null); },
+            get() { return this.sId ? State.pages[this.sPage].anns.find(a=>a.id===this.sId) : null; },
+            deleteSelected() {
+                if(this.sId) {
+                    State.pages[this.sPage].anns = State.pages[this.sPage].anns.filter(a=>a.id!==this.sId);
+                    State.save(); const p = this.sPage; this.deselect(); this.drawLayer(p);
+                }
+            },
+            reRenderSelected() { if(this.sPage !== null) this.drawLayer(this.sPage); }
+        };
+
+        // Click outside to deselect
+        document.getElementById('main-scroll-area').addEventListener('mousedown', (e) => {
+            // Only left click deselects
+            if(e.button !== 0) return;
+            if(UI.tool === 'select' && !e.target.closest('.pdf-element') && !e.target.closest('.sidebar-group') && !e.target.closest('#context-menu')) {
+                Annotations.deselect();
+            }
+        });
+
+        // ==========================================
+        // 5.5 CLIPBOARD & CONTEXT MENU & SHORTCUTS
+        // ==========================================
+        const ClipBoard = {
+            data: null,
+            copy() {
+                const ann = Annotations.get();
+                if(ann) {
+                    this.data = JSON.parse(JSON.stringify(ann));
+                }
+                document.getElementById('context-menu').classList.add('hidden');
+            },
+            paste() {
+                if(!this.data) return;
+                const targetPage = Annotations.sPage !== null ? Annotations.sPage : mouseHoverPage;
+                if(targetPage >= 0 && targetPage < State.pages.length) {
+                    const newAnn = JSON.parse(JSON.stringify(this.data));
+                    newAnn.id = Date.now().toString();
+                    // Offset slightly
+                    newAnn.xPct += 0.02; newAnn.yPct += 0.02;
+                    State.pages[targetPage].anns.push(newAnn);
+                    State.save();
+                    Annotations.drawLayer(targetPage);
+                    Annotations.select(targetPage, newAnn.id);
+                }
+                document.getElementById('context-menu').classList.add('hidden');
+            }
+        };
+
+        // Context Menu Event
+        document.addEventListener('contextmenu', (e) => {
+            if(!State.rawPdfBuffer) return;
+            const cm = document.getElementById('context-menu');
+            
+            // Check if right-clicked on an element
+            const el = e.target.closest('.pdf-element');
+            if (el && UI.tool === 'select') {
+                e.preventDefault();
+                Annotations.select(el.dataset.page, el.dataset.id);
+                document.getElementById('cm-copy').classList.remove('opacity-50', 'pointer-events-none');
+                document.getElementById('cm-delete').classList.remove('opacity-50', 'pointer-events-none');
+            } else if (e.target.closest('.page-wrapper')) {
+                e.preventDefault();
+                document.getElementById('cm-copy').classList.add('opacity-50', 'pointer-events-none');
+                document.getElementById('cm-delete').classList.add('opacity-50', 'pointer-events-none');
+            } else {
+                // Not in workspace, allow default context menu
+                return;
+            }
+
+            if(ClipBoard.data) document.getElementById('cm-paste').classList.remove('opacity-50', 'pointer-events-none');
+            else document.getElementById('cm-paste').classList.add('opacity-50', 'pointer-events-none');
+
+            cm.style.left = e.pageX + 'px';
+            cm.style.top = e.pageY + 'px';
+            cm.classList.remove('hidden');
+        });
+
+        document.addEventListener('click', (e) => {
+            if(!e.target.closest('#context-menu')) {
+                document.getElementById('context-menu').classList.add('hidden');
+            }
+        });
+
+        // Keyboard Shortcuts
+        document.addEventListener('keydown', (e) => {
+            if(e.target.tagName === 'INPUT' || e.target.isContentEditable) return; // Don't trigger if typing
+
+            if(e.key === 'Delete' || e.key === 'Backspace') {
+                Annotations.deleteSelected();
+            } else if(e.ctrlKey && (e.key === 'c' || e.key === 'C')) {
+                ClipBoard.copy();
+            } else if(e.ctrlKey && (e.key === 'v' || e.key === 'V')) {
+                ClipBoard.paste();
+            } else if(e.ctrlKey && (e.key === 'z' || e.key === 'Z')) {
+                e.preventDefault(); State.undo();
+            } else if(e.ctrlKey && (e.key === 'y' || e.key === 'Y')) {
+                e.preventDefault(); State.redo();
+            } else if(e.key === 'Escape') {
+                Annotations.deselect();
+                document.getElementById('context-menu').classList.add('hidden');
+            }
+        });
+
+        // ==========================================
+        // 6. EXPORT PDF (Robust Buffer Handling)
+        // ==========================================
+        const Export = {
+            hex2rgb(h) { const m = /^#?([a-f\d]{2})([a-f\d]{2})([a-f\d]{2})$/i.exec(h); return m ? rgb(parseInt(m[1],16)/255, parseInt(m[2],16)/255, parseInt(m[3],16)/255) : rgb(0,0,0); },
+            
+            async run(type) {
+                if(!State.rawPdfBuffer) return alert('อัปโหลดไฟล์ PDF ก่อนทำการ Export');
+                if(!State.pages.some(p=>p.isKept)) return alert('ต้องมีหน้ากระดาษอย่างน้อย 1 หน้า');
+                
+                UI.showLoad('กำลังฝังฟอนต์และสร้าง PDF...', 'หากไฟล์มีขนาดใหญ่อาจใช้เวลาสักครู่');
+                
+                try {
+                    // COPY BUFFER ป้องกัน Detached ArrayBuffer Error
+                    const newBuffer = State.rawPdfBuffer.slice(0);
+                    const bytesCopy = new Uint8Array(newBuffer);
+                    
+                    const srcPdf = await PDFDocument.load(bytesCopy, { ignoreEncryption: true });
+                    const outPdf = await PDFDocument.create();
+                    outPdf.registerFontkit(window.fontkit);
+
+                    const uFonts = new Set();
+                    State.pages.forEach(p => p.isKept && p.anns.forEach(a => a.type==='text' && uFonts.add(a.fontFamily)));
+                    
+                    const eFonts = {};
+                    for(const f of uFonts) {
+                        if(!fontCache[f]) { 
+                            try { const r = await fetch(FONT_URLS[f]||FONT_URLS['Sarabun']); fontCache[f] = new Uint8Array(await r.arrayBuffer()); }
+                            catch(e) { console.warn("Failed to load font:", f); }
+                        }
+                        if(fontCache[f]) eFonts[f] = await outPdf.embedFont(fontCache[f].slice());
+                    }
+
+                    for(let i=0; i<State.pages.length; i++) {
+                        const cfg = State.pages[i]; if(!cfg.isKept) continue;
+                        
+                        const srcPage = srcPdf.getPage(i);
+                        const [ePg] = await outPdf.embedPages([srcPage]); // ใช้ embedPages แก้บั๊ก PDF 
+                        
+                        let fw = ePg.width, fh = ePg.height;
+                        if(cfg.rotation === 90 || cfg.rotation === 270) { fw = ePg.height; fh = ePg.width; }
+                        
+                        const nPg = outPdf.addPage([fw, fh]);
+                        let dOpt = { x: 0, y: 0, width: ePg.width, height: ePg.height };
+                        if(cfg.rotation === 90) { 
+                            dOpt.x = 0; 
+                            dOpt.y = fh; 
+                            dOpt.rotate = degrees(-90); 
+                        }
+                        else if(cfg.rotation === 180) { 
+                            dOpt.x = fw; 
+                            dOpt.y = fh; 
+                            dOpt.rotate = degrees(-180); 
+                        }
+                        else if(cfg.rotation === 270) { 
+                            dOpt.x = fw; 
+                            dOpt.y = 0; 
+                            dOpt.rotate = degrees(-270); 
+                        }
+                        nPg.drawPage(ePg, dOpt);
+
+                        for(const a of cfg.anns) {
+                            const px = a.xPct * fw, py = fh - (a.yPct * fh);
+                            if(a.type === 'highlight') {
+                                const hw = a.wPct * fw, hh = a.hPct * fh;
+                                nPg.drawRectangle({ x: px, y: py - hh, width: hw, height: hh, color: this.hex2rgb(a.bgColor), opacity: a.opacity||0.4 });
+                            } else if(a.type === 'text' && eFonts[a.fontFamily]) {
+                                const f = eFonts[a.fontFamily], sz = a.fontSize, lines = a.text.split('\n'), lh = sz * 1.2;
+                                for(let li=0; li<lines.length; li++) {
+                                    const txt = lines[li], tw = f.widthOfTextAtSize(txt, sz);
+                                    let dx = px;
+                                    if(a.align==='center') dx = px - (tw/2);
+                                    if(a.align==='right') dx = px - tw;
+                                    const dy = py - sz - (li*lh);
+
+                                    // BgColor
+                                    if(a.bgColor && a.bgColor !== 'transparent') {
+                                        nPg.drawRectangle({ x: dx-2, y: dy-4, width: tw+4, height: sz*1.2, color: this.hex2rgb(a.bgColor), opacity: 1 });
+                                    }
+
+                                    const opt = { x: dx, y: dy, size: sz, font: f, color: this.hex2rgb(a.color), skewX: a.isItalic?15:0 };
+                                    nPg.drawText(txt, opt);
+                                    if(a.isBold) nPg.drawText(txt, {...opt, x: dx+(sz*0.02)}); // Fake Bold
+                                    
+                                    if(a.isUnderline) nPg.drawLine({ start:{x:dx, y:dy-(sz*0.1)}, end:{x:dx+tw, y:dy-(sz*0.1)}, thickness:Math.max(1, sz*0.05), color:this.hex2rgb(a.color) });
+                                    if(a.isStrikethrough) nPg.drawLine({ start:{x:dx, y:dy+(sz*0.35)}, end:{x:dx+tw, y:dy+(sz*0.35)}, thickness:Math.max(1, sz*0.05), color:this.hex2rgb(a.color) });
+                                }
+                            }
+                        }
+                    }
+                    const bytes = await outPdf.save();
+                    const b = new Blob([bytes], {type:'application/pdf'});
+                    const url = URL.createObjectURL(b);
+                    const a = document.getElementById('download-anchor');
+                    a.href = url; a.download = type==='original' ? State.fileName : 'edited_'+State.fileName; a.click();
+                    setTimeout(() => URL.revokeObjectURL(url), 1000);
+                } catch(e) { console.error(e); alert('Export Error: ' + e.message); }
+                UI.hideLoad();
+            }
+        };
+
+        // ==========================================
+        // 7. PROJECT (Save/Load JSON)
+        // ==========================================
+        const Project = {
+            save() {
+                if(!State.rawPdfBuffer) return alert('อัปโหลด PDF ก่อน');
+                const b = new Blob([JSON.stringify({ver:"2.0", file:State.fileName, pgs:State.pages})], {type:'application/json'});
+                const u = URL.createObjectURL(b), a = document.createElement('a');
+                a.href = u; a.download = `${State.fileName}.proj.json`; a.click(); URL.revokeObjectURL(u);
+            },
+            load(f) {
+                if(!State.rawPdfBuffer) return alert(`อัปโหลดไฟล์ PDF ต้นฉบับ (${f.name.replace('.proj.json','')}) ก่อน`);
+                const r = new FileReader();
+                r.onload = e => {
+                    try {
+                        const d = JSON.parse(e.target.result);
+                        if(d.pgs) { State.pages = d.pgs; State.saveHistory(); Renderer.renderAll(); alert('โหลดโปรเจกต์สำเร็จ'); }
+                    } catch(err) { alert('ไฟล์ไม่ถูกต้อง'); }
+                };
+                r.readAsText(f);
+            }
+        };
+        document.getElementById('inp-load-project').addEventListener('change', e => { if(e.target.files[0]) Project.load(e.target.files[0]); e.target.value=''; });
+
+        // ==========================================
+        // UPLOAD ENTRY
+        // ==========================================
+        document.getElementById('pdf-upload').addEventListener('change', async e => {
+            const file = e.target.files[0]; if(!file) return;
+            document.getElementById('upload-section').classList.add('hidden');
+            UI.showLoad("กำลังอ่านไฟล์ PDF...");
+            document.getElementById('display-filename').textContent = file.name;
+            try {
+                // แก้ปัญหา PDF.js ดึง Buffer ไปใช้
+                const buffer = await file.arrayBuffer(); 
+                const pdfjsBuffer = buffer.slice(0); // ทำ Copy ให้ PDF.js
+                
+                await Renderer.init(pdfjsBuffer);
+                State.init(buffer, file.name, Renderer.doc.numPages);
+                
+                await Renderer.renderAll();
+                document.getElementById('sidebar-tools').classList.remove('opacity-50', 'pointer-events-none');
+            } catch(err) { alert("Error โหลดไฟล์"); console.error(err); location.reload(); }
+            UI.hideLoad();
+        });
+
+    </script>
+</body>
+</html>
